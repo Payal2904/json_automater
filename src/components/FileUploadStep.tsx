@@ -14,6 +14,7 @@ export function FileUploadStep() {
   const [figmaFileId, setFigmaFileId] = useState('')
   const [figmaToken, setFigmaToken] = useState('')
   const [figmaError, setFigmaError] = useState('')
+  const [processSuccess, setProcessSuccess] = useState(false)
   const { setFieldsData } = useFormStore()
 
   // Extract File ID from Figma URL or use direct ID
@@ -250,6 +251,12 @@ export function FileUploadStep() {
       screens: ['create', 'view', 'edit'],
     }))
     setFieldsData(fieldsData)
+    setProcessSuccess(true)
+    
+    // Scroll to bottom to show success message and Next button
+    setTimeout(() => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })
+    }, 100)
   }
 
   return (
@@ -468,13 +475,27 @@ export function FileUploadStep() {
             </table>
           </div>
 
-          <div className="mt-6 flex justify-end">
+          <div className="mt-6">
             <button
               onClick={handleProcess}
-              className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
+              className="w-full px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-lg"
             >
               Process & Continue
             </button>
+            
+            {processSuccess && (
+              <div className="mt-4 p-4 bg-green-50 border-2 border-green-500 rounded-lg">
+                <div className="flex items-center gap-2 mb-2">
+                  <CheckCircle2 className="w-5 h-5 text-green-600" />
+                  <span className="font-semibold text-green-900">
+                    ✓ {previewData.length} fields processed successfully!
+                  </span>
+                </div>
+                <p className="text-sm text-green-700 ml-7">
+                  Click the <strong>"Next"</strong> button below to continue to DB Mapping (Step 2)
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
