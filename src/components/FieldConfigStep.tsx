@@ -1,18 +1,36 @@
 import { useState } from 'react'
 import { useFormStore } from '../store/formStore'
 import { FieldData, ValidationRule, DropdownOption, ScreenContext } from '../types'
-import { Settings, Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react'
+import { Edit2, Plus, Trash2, CheckCircle2, AlertCircle, Settings2, Database, Code } from 'lucide-react'
 
 export function FieldConfigStep() {
   const { fieldsData, updateField } = useFormStore()
-  const [expandedField, setExpandedField] = useState<number | null>(null)
+  const [editingField, setEditingField] = useState<number | null>(null)
 
   const handleScreenToggle = (index: number, screen: ScreenContext) => {
     const field = fieldsData[index]
     const screens = field.screens.includes(screen)
       ? field.screens.filter(s => s !== screen)
       : [...field.screens, screen]
-    updateField(index, { screens })
+    
+    // Auto-detect computed fields
+    const inCreate = screens.includes('create')
+    const inViewOrEdit = screens.includes('view') || screens.includes('edit')
+    const isComputed = inCreate && !inViewOrEdit
+    
+    updateField(index, { 
+      screens,
+      type: isComputed ? 'computed' : field.type === 'computed' ? 'text' : field.type
+    })
+  }
+
+  const handleToggleComputed = (index: number) => {
+    const field = fieldsData[index]
+    if (field.type === 'computed') {
+      updateField(index, { type: 'text' })
+    } else {
+      updateField(index, { type: 'computed' })
+    }
   }
 
   const handleAddValidation = (index: number) => {

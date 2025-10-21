@@ -1,10 +1,10 @@
 import { create } from 'zustand'
-import { FieldData, DBMapping, FormConfig, Field, Section } from '../types'
+import { FieldData, DBMapping, FieldOutput, OutputEngineRule, UIConfig } from '../types'
 
 interface FormStore {
   fieldsData: FieldData[]
   dbMappings: DBMapping[]
-  formConfig: FormConfig | null
+  formConfig: FieldOutput[] | null
   
   setFieldsData: (data: FieldData[]) => void
   setDBMappings: (mappings: DBMapping[]) => void

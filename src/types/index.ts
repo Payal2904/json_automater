@@ -33,6 +33,50 @@ export interface OutputTransform {
   arrayPath?: string
 }
 
+export type OutputEngineRuleType = 
+  | 'trim'
+  | 'lowercase'
+  | 'uppercase'
+  | 'titlecase'
+  | 'round'
+  | 'toFixed'
+  | 'currency'
+  | 'percentage'
+  | 'dateFormat'
+  | 'boolean'
+  | 'stringToNumber'
+  | 'numberToString'
+  | 'arrayJoin'
+  | 'defaultValue'
+  | 'expression'
+
+export interface OutputEngineRule {
+  type: OutputEngineRuleType
+  params?: Record<string, any>
+  order: number
+}
+
+export interface UIConfig {
+  component: string
+  props?: Record<string, any>
+}
+
+export interface FieldOutput {
+  _id: string
+  field: {
+    label: string
+    type: FieldType
+    ui_config: UIConfig
+    validation_rules?: ValidationRule[]
+    output_transform?: OutputTransform
+    output_engine_rules?: OutputEngineRule[]
+  }
+  screen_contexts: ScreenContext[]
+  section: string
+  subsection?: string
+  order: number
+}
+
 export interface FieldData {
   section: string
   subsection?: string
