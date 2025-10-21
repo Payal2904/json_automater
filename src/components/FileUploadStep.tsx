@@ -13,7 +13,18 @@ export function FileUploadStep() {
   const [loading, setLoading] = useState(false)
   const [figmaFileId, setFigmaFileId] = useState('')
   const [figmaToken, setFigmaToken] = useState('')
+  const [figmaError, setFigmaError] = useState('')
   const { setFieldsData } = useFormStore()
+
+  // Extract File ID from Figma URL or use direct ID
+  const extractFigmaFileId = (input: string): string => {
+    if (!input) return ''
+    // If it's a URL, extract the file ID
+    const urlMatch = input.match(/figma\.com\/(?:file|design)\/([a-zA-Z0-9]+)/)
+    if (urlMatch) return urlMatch[1]
+    // Otherwise assume it's already a file ID
+    return input
+  }
 
   // Detect field type from label
   const detectFieldType = (label: string): string => {
@@ -27,40 +38,72 @@ export function FileUploadStep() {
     return 'text'
   }
 
-  // Parse Figma nodes to extract fields
-  const parseFigmaNodes = (node: FigmaNode, fields: UploadedRow[] = [], section = '', order = 0): { fields: UploadedRow[], order: number } => {
-    if (node.type === 'TEXT' && node.characters) {
-      const text = node.characters.trim()
-      if (text && node.absoluteBoundingBox) {
-        // Check if this is a section header (larger text or specific naming)
-        if (node.name.toLowerCase().includes('section') || node.name.toLowerCase().includes('header')) {
-          section = text
-        } else {
-          // This is a field label
-          fields.push({
-            section: section || 'General',
-            fieldName: text,
-            type: detectFieldType(text),
-            order: order++,
-          })
+  // Parse Figma nodes to extract fields (optimized with safety checks)
+  const parseFigmaNodes = (
+    node: any,
+    fields: UploadedRow[] = [],
+    section = '',
+    order = 0,
+    depth = 0
+  ): { fields: UploadedRow[], order: number } => {
+    // Safety checks
+    if (!node || typeof node !== 'object') return { fields, order }
+    if (depth > 15) return { fields, order }
+
+    try {
+      // Skip hidden or very small nodes
+      if (node.visible === false) return { fields, order }
+      if (node.absoluteBoundingBox) {
+        const { width, height } = node.absoluteBoundingBox
+        if (width < 5 || height < 5) return { fields, order }
+      }
+
+      // Process TEXT nodes
+      if (node.type === 'TEXT' && node.characters) {
+        const text = String(node.characters).trim()
+        if (text && text.length > 0 && text.length < 100) {
+          const nodeName = String(node.name || '').toLowerCase()
+          
+          // Check if this is a section header
+          if (nodeName.includes('section') || 
+              nodeName.includes('header') || 
+              nodeName.includes('title')) {
+            section = text
+          } else if (!text.match(/^[\d.]+$/) && !text.match(/^icon/i)) {
+            // This is a field label
+            fields.push({
+              section: section || 'General',
+              fieldName: text,
+              type: detectFieldType(text),
+              order: order++,
+            })
+          }
         }
       }
-    }
 
-    if (node.children) {
-      // Sort children by Y position (top to bottom), then X (left to right)
-      const sortedChildren = [...node.children].sort((a, b) => {
-        if (!a.absoluteBoundingBox || !b.absoluteBoundingBox) return 0
-        const yDiff = a.absoluteBoundingBox.y - b.absoluteBoundingBox.y
-        if (Math.abs(yDiff) > 20) return yDiff
-        return a.absoluteBoundingBox.x - b.absoluteBoundingBox.x
-      })
+      // Process children of relevant container types
+      if (Array.isArray(node.children) && node.children.length > 0) {
+        const relevantTypes = ['CANVAS', 'FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'SECTION']
+        if (relevantTypes.includes(node.type)) {
+          // Collect and sort children by position
+          const sortedChildren = [...node.children]
+            .filter(child => child && typeof child === 'object')
+            .sort((a, b) => {
+              if (!a.absoluteBoundingBox || !b.absoluteBoundingBox) return 0
+              const yDiff = a.absoluteBoundingBox.y - b.absoluteBoundingBox.y
+              if (Math.abs(yDiff) > 20) return yDiff
+              return a.absoluteBoundingBox.x - b.absoluteBoundingBox.x
+            })
 
-      for (const child of sortedChildren) {
-        const result = parseFigmaNodes(child, fields, section, order)
-        fields = result.fields
-        order = result.order
+          for (const child of sortedChildren) {
+            const result = parseFigmaNodes(child, fields, section, order, depth + 1)
+            fields = result.fields
+            order = result.order
+          }
+        }
       }
+    } catch (error) {
+      console.warn('Error parsing Figma node:', error)
     }
 
     return { fields, order }
@@ -68,26 +111,60 @@ export function FileUploadStep() {
 
   // Handle Figma API extraction
   const handleFigmaExtract = async () => {
+    setFigmaError('')
+    
     if (!figmaFileId || !figmaToken) {
-      alert('Please provide both Figma File ID and Access Token')
+      setFigmaError('Please provide both Figma File/URL and Access Token')
       return
     }
 
     setLoading(true)
     try {
-      const response = await fetch(`https://api.figma.com/v1/files/${figmaFileId}`, {
-        headers: {
-          'X-Figma-Token': figmaToken,
-        },
-      })
+      // Extract file ID from URL if needed
+      const fileId = extractFigmaFileId(figmaFileId)
+      if (!fileId) {
+        throw new Error('Invalid Figma File ID or URL')
+      }
 
-      if (!response.ok) throw new Error('Failed to fetch Figma file')
+      const response = await fetch(
+        `https://api.figma.com/v1/files/${fileId}`,
+        {
+          headers: {
+            'X-Figma-Token': figmaToken.trim(),
+          },
+        }
+      )
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(
+          errorData.message || 
+          errorData.err || 
+          `Failed to fetch Figma file (${response.status})`
+        )
+      }
 
       const data = await response.json()
+      
+      // Validate data structure
+      if (!data.document) {
+        throw new Error('Invalid Figma file structure')
+      }
+
+      // Parse the document
       const { fields } = parseFigmaNodes(data.document)
+      
+      if (fields.length === 0) {
+        setFigmaError('No text fields found. Make sure your Figma file has text layers for field labels.')
+      } else {
+        setFigmaError('')
+      }
+      
       setPreviewData(fields)
     } catch (error) {
-      alert('Error extracting from Figma: ' + (error as Error).message)
+      const errorMessage = (error as Error).message
+      setFigmaError(errorMessage)
+      console.error('Figma extraction error:', error)
     } finally {
       setLoading(false)
     }
